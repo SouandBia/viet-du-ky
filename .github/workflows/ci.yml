@@ -1,0 +1,46 @@
+name: Kiểm thử Việt Du Ký
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SIMULATION_TICK_SECONDS: "10"
+      BRAND_PUBLICATION_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: python3 scripts/init_env.py
+      - run: python3 scripts/check_lockfiles.py
+      - run: docker compose config --quiet
+      - run: docker compose build tests frontend
+      - run: docker compose up --detach --wait frontend worker scheduler
+      - run: docker compose run --rm tests ruff check app tests migrations
+      - run: docker compose run --rm tests ruff format --check app tests migrations
+      - run: docker compose run --rm -e MYPY_CACHE_DIR=/tmp/mypy tests mypy --explicit-package-bases app
+      - run: docker compose run --rm tests pytest -q -p no:cacheprovider
+      - working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - working-directory: frontend
+        run: npm run lint && npm run test && npm run build
+      - working-directory: frontend
+        run: npx --no-install playwright install --with-deps chromium
+      - working-directory: frontend
+        env:
+          PLAYWRIGHT_EXPECT_SALE: '1'
+        run: npm run test:e2e -- journey.spec.ts
+      - run: docker compose run --rm tests python tests/seed_treasure_browser.py
+      - working-directory: frontend
+        env:
+          PLAYWRIGHT_TREASURE: '1'
+        run: npm run test:e2e -- treasure.spec.ts
+      - if: always()
+        run: docker compose down

@@ -1,0 +1,148 @@
+name: vietduky
+x-app-env: &environment
+  APP_ENV: ${APP_ENV:-development}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_DB: ${POSTGRES_DB:-vietduky}
+  POSTGRES_USER: ${POSTGRES_USER:-vietduky}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/init_env.py}
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_RESULT_BACKEND: redis://redis:6379/2
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Run python scripts/init_env.py}
+  JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+  JWT_REFRESH_TOKEN_DAYS: ${JWT_REFRESH_TOKEN_DAYS:-7}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  MARKET_ENABLED: ${MARKET_ENABLED:-false}
+  AI_PROVIDER: ${AI_PROVIDER:-mock}
+  TREND_PROVIDER: ${TREND_PROVIDER:-mock}
+  WEATHER_PROVIDER: ${WEATHER_PROVIDER:-mock}
+  PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+  AI_SCENE_ENABLED: ${AI_SCENE_ENABLED:-false}
+  COMMUNITY_ENABLED: ${COMMUNITY_ENABLED:-false}
+  TREASURE_CHEST_ENABLED: ${TREASURE_CHEST_ENABLED:-true}
+  TREASURE_CHEST_TOTAL_COINS: ${TREASURE_CHEST_TOTAL_COINS:-1000}
+  TREASURE_CHEST_MAX_CLAIMS: ${TREASURE_CHEST_MAX_CLAIMS:-20}
+  TREASURE_CHEST_RESET_HOURS: ${TREASURE_CHEST_RESET_HOURS:-24}
+  TREASURE_CHEST_MAX_DAILY_CLAIMS_PER_USER: ${TREASURE_CHEST_MAX_DAILY_CLAIMS_PER_USER:-50}
+  TREASURE_CHEST_RANDOM_MIN_REWARD: ${TREASURE_CHEST_RANDOM_MIN_REWARD:-0}
+  TREASURE_CHEST_RANDOM_MAX_REWARD: ${TREASURE_CHEST_RANDOM_MAX_REWARD:-200}
+  TREASURE_CHEST_GLOBAL_DAILY_COINS: ${TREASURE_CHEST_GLOBAL_DAILY_COINS:-100000}
+  TREASURE_CHEST_REQUESTS_PER_MINUTE: ${TREASURE_CHEST_REQUESTS_PER_MINUTE:-12}
+  PAYMENT_ENABLED: ${PAYMENT_ENABLED:-false}
+  PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+  SIMULATION_SEED: ${SIMULATION_SEED:-42}
+  SIMULATION_TICK_SECONDS: ${SIMULATION_TICK_SECONDS:-60}
+  NPC_UNIFORM_WEIGHT: ${NPC_UNIFORM_WEIGHT:-40}
+  NPC_REVENUE_WEIGHT: ${NPC_REVENUE_WEIGHT:-30}
+  NPC_TREND_WEIGHT: ${NPC_TREND_WEIGHT:-20}
+  NPC_MARKETING_WEIGHT: ${NPC_MARKETING_WEIGHT:-10}
+  AI_REAL_PROVIDER_ENABLED: ${AI_REAL_PROVIDER_ENABLED:-false}
+  PAYMENT_REAL_ENABLED: ${PAYMENT_REAL_ENABLED:-false}
+  BRAND_PUBLICATION_ENABLED: ${BRAND_PUBLICATION_ENABLED:-false}
+  LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+  OSM_DATA_MODE: ${OSM_DATA_MODE:-fixture}
+x-backend: &backend
+  build:
+    context: ./backend
+  environment: *environment
+  networks: [private]
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vietduky}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Run python scripts/init_env.py}
+      VDKY_RUNTIME_ROLE: ${POSTGRES_USER:-vietduky}
+      VDKY_RUNTIME_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/init_env.py}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./infra/postgres/00-runtime-role.sh:/docker-entrypoint-initdb.d/00-runtime-role.sh:ro
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      retries: 15
+      timeout: 3s
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 15
+      timeout: 3s
+  migrate:
+    <<: *backend
+    environment:
+      <<: *environment
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Run python scripts/init_env.py}
+      VDKY_RUNTIME_ROLE: ${POSTGRES_USER:-vietduky}
+    command: ["sh", "-ec", "alembic upgrade head && python -m app.modules.world.seed && python -m app.database.grant_runtime"]
+    depends_on:
+      postgres: {condition: service_healthy}
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 8s
+      timeout: 4s
+      retries: 10
+  worker:
+    <<: *backend
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app:celery", "worker", "--concurrency=2", "--loglevel=WARNING"]
+    depends_on:
+      backend: {condition: service_healthy}
+  scheduler:
+    <<: *backend
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app:celery", "beat", "--schedule=/tmp/vdky-schedule", "--loglevel=WARNING"]
+    depends_on:
+      backend: {condition: service_healthy}
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+    restart: unless-stopped
+    ports: ["127.0.0.1:5173:8080"]
+    networks: [private, public]
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+  tests:
+    <<: *backend
+    profiles: [test]
+    build:
+      context: ./backend
+      target: tests
+    environment:
+      <<: *environment
+      APP_ENV: test
+      VDKY_INTEGRATION: 1
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    command: ["pytest", "-q"]
+
+volumes:
+  database:
+networks:
+  private:
+    internal: true
+  public: {}

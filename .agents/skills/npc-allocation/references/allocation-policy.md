@@ -1,0 +1,3 @@
+# Allocation policy
+Full mode trial weights: uniform 40, performance 30, trend 20, marketing 10. MVP only uniform/performance; normalize active weights 40:30 as a proposed default.
+Filter eligibility before weighting; uniform must not consider paid spend, prior sales or store popularity. Keep an explicit record of branch, candidate count, seed/config version, allocated and unallocated totals. If no eligible candidates, reallocate only under documented policy; never invent additional NPCs. Use rolling performance and capped ratios, and test fairness statistically, not against exact single-tick counts. All resulting visits feed the independent purchase engine.

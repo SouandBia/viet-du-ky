@@ -1,0 +1,2 @@
+# Tiếp tục Việt Du Ký
+Đọc PROJECT_SPEC.md, CODEX_BUILD_PROMPT.md, PROGRESS.md và DECISIONS.md. Trên máy có Docker Engine, xác thực lại P0 và phần vận hành P4 bằng `docker compose config --quiet`, `docker compose up --build -d --wait` và `docker compose -p vdky-test run --rm --build tests`. Chạy Playwright với tick 10 giây và PLAYWRIGHT_EXPECT_SALE=1. Cập nhật PROGRESS.md bằng kết quả từng kiểm thử và lỗi thực tế. Sau đó mở rộng các phần chưa nghiệm thu trong ROADMAP. Giữ tính năng thật tắt cho đến khi có quyền, nguồn và kiểm định.

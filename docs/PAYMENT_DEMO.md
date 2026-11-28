@@ -1,0 +1,4 @@
+# Thanh toán demo
+Đặt `PAYMENT_ENABLED=true` và điền `PAYMENT_WEBHOOK_SECRET` ngẫu nhiên tối thiểu 32 ký tự trong .env trước khi chạy tính năng. Dùng gói demo server-side 10.000 VNĐ mô phỏng và 30 xu. Người chơi xác nhận đồng ý tạo đơn thử. Admin local dùng trang Quản trị để xác nhận với payload ký. API webhook yêu cầu HMAC-SHA256 của `<timestamp>.<raw_json>`, timestamp lệch tối đa 5 phút, currency VND và số tiền khớp đơn. Event ID và order ID ngăn ghi trùng. Ví, event và order cùng transaction.
+
+Người chơi hủy được đơn còn pending. Đơn đã credit giữ lịch sử để đối soát. Demo không cung cấp hoàn tiền hoặc cổng thanh toán thật. Công thức thu hồi xu, chargeback, gian lận, sức mua, hạn mức tuổi và các quyết định thương mại cần thẩm định trước khi thiết kế tích hợp live. Màn đối soát so khớp trạng thái, event xác nhận và số xu trong ledger.
